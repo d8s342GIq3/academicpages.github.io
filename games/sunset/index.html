@@ -1,0 +1,561 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sunset Studio</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { height: 100%; overflow: hidden; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+  canvas { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; }
+
+  .panel {
+    position: fixed; top: 16px; right: 16px; width: 280px;
+    background: rgba(12, 14, 30, 0.78);
+    backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+    border: 1px solid rgba(255,255,255,0.12);
+    border-radius: 16px; padding: 18px 20px 16px;
+    color: #eee; z-index: 10;
+    max-height: calc(100vh - 32px); overflow-y: auto;
+  }
+  .panel h1 { font-size: 18px; font-weight: 700; letter-spacing: 0.3px; margin-bottom: 2px; }
+  .panel .sub { font-size: 11.5px; color: rgba(255,255,255,0.55); margin-bottom: 14px; }
+
+  .ctl { margin-bottom: 13px; }
+  .ctl label { display: flex; justify-content: space-between; font-size: 12.5px; margin-bottom: 5px; color: rgba(255,255,255,0.85); }
+  .ctl label span.val { color: #b9a8ff; font-variant-numeric: tabular-nums; }
+  input[type="range"] {
+    width: 100%; height: 22px; appearance: none; -webkit-appearance: none; background: transparent; cursor: pointer;
+  }
+  input[type="range"]::-webkit-slider-runnable-track {
+    height: 5px; border-radius: 3px; background: rgba(255,255,255,0.18);
+  }
+  input[type="range"]::-webkit-slider-thumb {
+    -webkit-appearance: none; width: 15px; height: 15px; border-radius: 50%;
+    background: #6d4aff; margin-top: -5px; border: 2px solid rgba(255,255,255,0.85);
+    box-shadow: 0 1px 6px rgba(0,0,0,0.45);
+  }
+  input[type="range"]::-moz-range-track { height: 5px; border-radius: 3px; background: rgba(255,255,255,0.18); }
+  input[type="range"]::-moz-range-thumb {
+    width: 13px; height: 13px; border-radius: 50%; background: #6d4aff;
+    border: 2px solid rgba(255,255,255,0.85); box-shadow: 0 1px 6px rgba(0,0,0,0.45);
+  }
+
+  .surprise {
+    width: 100%; margin-top: 4px; font-size: 12.5px; padding: 8px 10px; border-radius: 10px;
+    background: rgba(109, 74, 255, 0.22); color: #ddd;
+    border: 1px solid rgba(109, 74, 255, 0.45); cursor: pointer;
+    transition: background 0.15s, color 0.15s;
+  }
+  .surprise:hover { background: #6d4aff; color: #fff; }
+
+  @media (max-width: 560px) {
+    .panel { top: auto; bottom: 12px; left: 12px; right: 12px; width: auto; max-height: 46vh; padding: 14px 16px 12px; }
+  }
+</style>
+</head>
+<body>
+<canvas id="sky"></canvas>
+
+<div class="panel">
+  <h1>&#127751; Sunset Studio</h1>
+  <div class="sub">Design your own evening sky</div>
+
+  <div class="ctl">
+    <label>Sun height <span class="val" id="v-sun"></span></label>
+    <input type="range" id="s-sun" min="-100" max="100" value="12">
+  </div>
+  <div class="ctl">
+    <label>Cloud cover <span class="val" id="v-clouds"></span></label>
+    <input type="range" id="s-clouds" min="0" max="100" value="55">
+  </div>
+  <div class="ctl">
+    <label>Wind <span class="val" id="v-wind"></span></label>
+    <input type="range" id="s-wind" min="0" max="100" value="25">
+  </div>
+  <div class="ctl">
+    <label>Smog <span class="val" id="v-smog"></span></label>
+    <input type="range" id="s-smog" min="0" max="100" value="10">
+  </div>
+  <div class="ctl">
+    <label>Fog <span class="val" id="v-fog"></span></label>
+    <input type="range" id="s-fog" min="0" max="100" value="15">
+  </div>
+
+  <button class="surprise" id="surprise">&#127922; Surprise me</button>
+</div>
+
+<script>
+(function () {
+  "use strict";
+
+  var cvs = document.getElementById("sky");
+  var ctx = cvs.getContext("2d");
+  var W = 0, H = 0, horizonY = 0, DPR = 1;
+
+  var state = { sun: 0.12, clouds: 0.55, wind: 0.25, smog: 0.10, fog: 0.15 };
+
+  /* ---------- helpers ---------- */
+  function clamp(v, a, b) { return v < a ? a : (v > b ? b : v); }
+  function mix(a, b, u) {
+    u = clamp(u, 0, 1);
+    return [a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u, a[2] + (b[2] - a[2]) * u];
+  }
+  function rgb(c, alpha) {
+    return "rgba(" + Math.round(c[0]) + "," + Math.round(c[1]) + "," + Math.round(c[2]) + "," + (alpha === undefined ? 1 : clamp(alpha, 0, 1)) + ")";
+  }
+  function mulberry32(seed) {
+    return function () {
+      seed |= 0; seed = (seed + 0x6D2B79F5) | 0;
+      var t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+  function track(keys, t) {
+    if (t <= keys[0].t) return keys[0].col;
+    for (var i = 0; i < keys.length - 1; i++) {
+      if (t <= keys[i + 1].t) {
+        var u = (t - keys[i].t) / (keys[i + 1].t - keys[i].t);
+        return mix(keys[i].col, keys[i + 1].col, u);
+      }
+    }
+    return keys[keys.length - 1].col;
+  }
+
+  /* ---------- sky palette: keyframes along sun height t (-1 .. 1) ---------- */
+  var KEYS = [
+    { t: -1.0,  top: [8, 10, 32],    hor: [46, 34, 66] },
+    { t: -0.5,  top: [14, 16, 54],   hor: [110, 46, 82] },
+    { t: -0.22, top: [26, 28, 84],   hor: [226, 88, 68] },
+    { t: 0.0,   top: [44, 42, 116],  hor: [255, 138, 58] },
+    { t: 0.35,  top: [88, 106, 176], hor: [255, 192, 96] },
+    { t: 1.0,   top: [74, 146, 232], hor: [168, 214, 240] }
+  ];
+  function skyColors(t) {
+    if (t <= KEYS[0].t) return { top: KEYS[0].top, hor: KEYS[0].hor };
+    for (var i = 0; i < KEYS.length - 1; i++) {
+      var a = KEYS[i], b = KEYS[i + 1];
+      if (t <= b.t) {
+        var u = (t - a.t) / (b.t - a.t);
+        return { top: mix(a.top, b.top, u), hor: mix(a.hor, b.hor, u) };
+      }
+    }
+    return { top: KEYS[KEYS.length - 1].top, hor: KEYS[KEYS.length - 1].hor };
+  }
+
+  /* ---------- CLOUD FILL PALETTES (not overlays: these ARE the cloud colour) ---------- */
+
+  /* Lit face (sun side): apricot -> tangerine -> vermilion -> coral -> rose -> fuchsia dusk -> violet */
+  var LIT_KEYS = [
+    { t: 0.75,  col: [250, 214, 150] },
+    { t: 0.30,  col: [250, 174, 84]  },
+    { t: 0.05,  col: [248, 122, 46]  },
+    { t: -0.15, col: [244, 84, 66]   },
+    { t: -0.40, col: [232, 60, 128]  },
+    { t: -0.70, col: [168, 58, 168]  },
+    { t: -1.0,  col: [96, 48, 144]   }
+  ];
+  /* Shade face (anti-sun side): taupe -> clay -> brick -> wine -> plum -> aubergine -> indigo */
+  var SHADE_KEYS = [
+    { t: 0.75,  col: [168, 138, 112] },
+    { t: 0.30,  col: [148, 96, 72]   },
+    { t: 0.05,  col: [134, 66, 52]   },
+    { t: -0.15, col: [120, 44, 66]   },
+    { t: -0.40, col: [100, 34, 92]   },
+    { t: -0.70, col: [64, 28, 96]    },
+    { t: -1.0,  col: [34, 20, 62]    }
+  ];
+  /* Belt of Venus for the far side: rosy afterglow tint */
+  var VENUS_KEYS = [
+    { t: 0.30,  col: [244, 190, 196] },
+    { t: 0.0,   col: [242, 152, 184] },
+    { t: -0.25, col: [234, 116, 176] },
+    { t: -0.55, col: [196, 92, 200]  },
+    { t: -1.0,  col: [104, 64, 176]  }
+  ];
+
+  /* ---------- deterministic scenery ---------- */
+  /* Three cloud kinds: 0 = puffy cumulus, 1 = long stratus bands, 2 = high wispy cirrus.
+     y is altitude as a fraction of the sky (small = high). Sorted so high clouds draw behind.
+     A dense fleet (60) so 100% cover truly blankets the sky. */
+  var cloudRng = mulberry32(2026);
+  var clouds = [];
+  for (var i = 0; i < 60; i++) {
+    var roll = cloudRng();
+    var kind = roll < 0.45 ? 0 : (roll < 0.78 ? 1 : 2);
+    var n, spreadX, spreadY, baseY;
+    if (kind === 0)      { n = 7 + Math.floor(cloudRng() * 5); spreadX = 60 + cloudRng() * 95;  spreadY = 9 + cloudRng() * 10; baseY = 0.08 + cloudRng() * 0.36; }
+    else if (kind === 1) { n = 8 + Math.floor(cloudRng() * 5); spreadX = 120 + cloudRng() * 160; spreadY = 6 + cloudRng() * 5;  baseY = 0.14 + cloudRng() * 0.36; }
+    else                 { n = 4 + Math.floor(cloudRng() * 3); spreadX = 100 + cloudRng() * 100; spreadY = 5 + cloudRng() * 4;  baseY = 0.01 + cloudRng() * 0.12; }
+    var puffs = [], ex = 0, ey = 0;
+    for (var p = 0; p < n; p++) {
+      var ang = cloudRng() * 6.2832;
+      var rad = cloudRng();
+      var dx = Math.cos(ang) * rad * spreadX;
+      var dy = Math.sin(ang) * rad * spreadY + (kind === 0 ? -5 * Math.pow(cloudRng(), 2) : 0);
+      var r = kind === 0 ? 16 + cloudRng() * 22 : (kind === 1 ? 12 + cloudRng() * 14 : 9 + cloudRng() * 10);
+      var sq = kind === 0 ? 0.58 + cloudRng() * 0.18 : (kind === 1 ? 0.42 + cloudRng() * 0.12 : 0.30 + cloudRng() * 0.10);
+      puffs.push({ dx: dx, dy: dy, r: r, sq: sq });
+      ex = Math.max(ex, Math.abs(dx) + r);
+      ey = Math.max(ey, Math.abs(dy) + r * sq);
+    }
+    /* wind speed factor: winds aloft are faster, so cirrus leads the drift */
+    var spd = (kind === 2 ? 1.7 : (kind === 1 ? 1.0 : 0.75)) * (0.6 + cloudRng() * 0.8);
+    clouds.push({ x: cloudRng() * 1.3, y: baseY, k: kind, puffs: puffs, ex: ex, ey: ey, spd: spd });
+  }
+  clouds.sort(function (a, b) { return a.y - b.y; });
+
+  var starRng = mulberry32(777);
+  var stars = [];
+  for (i = 0; i < 140; i++) {
+    stars.push({ x: starRng(), y: starRng() * 0.85, r: 0.4 + starRng() * 1.2, ph: starRng() * 6.28 });
+  }
+  var shimmerRng = mulberry32(4242);
+  var dashes = [];
+  for (i = 0; i < 55; i++) {
+    dashes.push({
+      dy: 0.04 + Math.pow(shimmerRng(), 0.7) * 0.5,
+      off: (shimmerRng() - 0.5) * 2,
+      w: 12 + shimmerRng() * 46,
+      sp: 0.4 + shimmerRng() * 1.1,
+      ph: shimmerRng() * 6.28
+    });
+  }
+
+  /* ---------- birds: a small flock crosses every 20-40 seconds ---------- */
+  var birds = [];
+  var flockNext = 9000;   /* ms timestamp of the next flock launch */
+  var lastFrame = 0;
+  var birdRng = mulberry32(911);
+  function spawnFlock(time) {
+    var dir = birdRng() < 0.5 ? 1 : -1;
+    var count = 3 + Math.floor(birdRng() * 4);
+    var baseY = (0.12 + birdRng() * 0.35) * horizonY;
+    var speed = (W * 0.055) * (0.8 + birdRng() * 0.5) * dir;
+    for (var b = 0; b < count; b++) {
+      birds.push({
+        x: dir > 0 ? -30 - b * (35 + birdRng() * 25) : W + 30 + b * (35 + birdRng() * 25),
+        y: baseY + (birdRng() - 0.5) * 46,
+        vx: speed * (0.9 + birdRng() * 0.2),
+        size: 5 + birdRng() * 4,
+        ph: birdRng() * 6.28,
+        fs: 9 + birdRng() * 5
+      });
+    }
+    flockNext = time + 20000 + birdRng() * 22000;
+  }
+  function drawBirds(time, dt, alphaMul) {
+    if (!birds.length) return;
+    ctx.lineWidth = 1.6;
+    ctx.lineCap = "round";
+    for (var b = birds.length - 1; b >= 0; b--) {
+      var bd = birds[b];
+      bd.x += bd.vx * dt;
+      if (bd.x < -80 || bd.x > W + 80) { birds.splice(b, 1); continue; }
+      var flap = Math.sin(time * 0.001 * bd.fs + bd.ph);
+      var w = bd.size, wy = flap * w * 0.65;
+      ctx.strokeStyle = rgb([28, 24, 36], 0.85 * alphaMul);
+      ctx.beginPath();
+      ctx.moveTo(bd.x - w, bd.y + wy);
+      ctx.quadraticCurveTo(bd.x - w * 0.45, bd.y - w * 0.35, bd.x, bd.y);
+      ctx.quadraticCurveTo(bd.x + w * 0.45, bd.y - w * 0.35, bd.x + w, bd.y + wy);
+      ctx.stroke();
+    }
+  }
+
+  /* ---------- drawing ---------- */
+  function resize() {
+    DPR = Math.min(window.devicePixelRatio || 1, 2);
+    W = window.innerWidth; H = window.innerHeight;
+    cvs.width = W * DPR; cvs.height = H * DPR;
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    horizonY = H * 0.72;
+  }
+  window.addEventListener("resize", resize);
+  resize();
+
+  function draw(time) {
+    var dt = clamp(time - lastFrame, 0, 100) / 1000;
+    lastFrame = time;
+
+    var t = state.sun, smog = state.smog, fog = state.fog, cov = state.clouds, wind = state.wind;
+
+    var pal = skyColors(t);
+    var murkTop = [104, 92, 86], murkHor = [178, 128, 96];
+    pal.top = mix(pal.top, murkTop, smog * 0.55);
+    pal.hor = mix(pal.hor, murkHor, smog * 0.38);
+
+    /* sky */
+    var skyGrad = ctx.createLinearGradient(0, 0, 0, horizonY);
+    skyGrad.addColorStop(0, rgb(pal.top));
+    skyGrad.addColorStop(0.72, rgb(mix(pal.top, pal.hor, 0.55)));
+    skyGrad.addColorStop(1, rgb(pal.hor));
+    ctx.fillStyle = skyGrad;
+    ctx.fillRect(0, 0, W, horizonY + 1);
+
+    /* stars */
+    var starA = clamp((-t - 0.18) * 2.2, 0, 1) * (1 - smog * 0.6) * (1 - fog * 0.9);
+    if (starA > 0.01) {
+      for (var s = 0; s < stars.length; s++) {
+        var st = stars[s];
+        var tw = 0.6 + 0.4 * Math.sin(time * 0.0012 + st.ph);
+        ctx.globalAlpha = starA * tw;
+        ctx.fillStyle = "#ffffff";
+        ctx.beginPath();
+        ctx.arc(st.x * W, st.y * horizonY, st.r, 0, 6.2832);
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+    }
+
+    /* sun position & optics */
+    var sunX = W * 0.63;
+    var sunY = horizonY - t * H * 0.55;
+    var vis = (1 - smog * 0.6) * (1 - fog * 0.75);
+    var nearHorizon = clamp(1 - Math.abs(t) * 1.8, 0, 1);
+    var glowBase = clamp(0.9 - Math.abs(t) * 0.45, 0.15, 1);
+    var glowA = glowBase * vis * clamp(0.35 + nearHorizon * 0.65, 0, 1);
+    var sunCol = mix([255, 238, 190], [255, 118, 56], nearHorizon * 0.85);
+    var minDim = Math.min(W, H);
+    var discR = minDim * 0.055;
+
+    /* glow halo */
+    if (glowA > 0.01) {
+      var gr = minDim * (0.38 + smog * 0.30);
+      var glow = ctx.createRadialGradient(sunX, sunY, 0, sunX, sunY, gr);
+      var gc = mix(pal.hor, sunCol, 0.55);
+      glow.addColorStop(0, rgb(gc, glowA * 0.85));
+      glow.addColorStop(0.35, rgb(gc, glowA * 0.38));
+      glow.addColorStop(1, rgb(gc, 0));
+      ctx.fillStyle = glow;
+      ctx.fillRect(0, 0, W, horizonY + 1);
+    }
+
+    /* sun disc — clipped to the sky so the water hides the submerged half naturally */
+    var discA = clamp(vis, 0, 1);
+    if (discA > 0.01 && sunY < horizonY + discR * 1.15) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(0, 0, W, horizonY);
+      ctx.clip();
+      ctx.globalAlpha = discA;
+      ctx.fillStyle = rgb(mix(sunCol, [255, 255, 250], clamp(t * 2, 0, 1)));
+      ctx.beginPath();
+      ctx.arc(sunX, sunY, discR, 0, 6.2832);
+      ctx.fill();
+      ctx.restore();
+      ctx.globalAlpha = 1;
+    }
+
+    /* clouds — the fill itself carries the sunset colour; lighting only accents it */
+    var afterglow = clamp(1 - Math.abs(t) * 1.6, 0, 1);
+    var nightF = clamp(-t * 1.5, 0, 1);
+    var warm = clamp(1 - Math.abs(t) * 2.2, 0, 1);
+    var litC = track(LIT_KEYS, t);
+    var shadeC = track(SHADE_KEYS, t);
+    var venusC = track(VENUS_KEYS, t);
+    /* dusk replaces daylight grey entirely; vis lets smog/fog flatten the colour back out */
+    var duskAmt = clamp(warm * 0.8 + afterglow * 1.0, 0, 1) * vis;
+
+    /* world position: clouds live on a ring 1.3 screens wide and wrap around */
+    var drift = time * 0.000045 * wind * wind * (0.5 + wind);
+    var shear = 1 + wind * 0.55;
+    var ring = 1.3;
+
+    for (var c = 0; c < clouds.length; c++) {
+      var cl = clouds[c];
+      var alpha = clamp((cov * clouds.length - c) / 1.6, 0, 0.97);
+      if (alpha <= 0.02) continue;
+      var u = (cl.x + drift * cl.spd) % ring;
+      var cx = (u - 0.15) * W, cy = cl.y * horizonY;
+      var sizeAdj = clamp(minDim / 850, 0.55, 1.25);
+      var sex = cl.ex * sizeAdj * shear;
+      var ey2 = cl.ey * sizeAdj;
+
+      /* lumpy silhouette; wind stretches it horizontally */
+      var path = new Path2D();
+      for (var q = 0; q < cl.puffs.length; q++) {
+        var pf = cl.puffs[q];
+        var rx = pf.r * sizeAdj * shear, ry = rx * pf.sq;
+        var px = cx + pf.dx * sizeAdj * shear, py = cy + pf.dy * sizeAdj;
+        path.moveTo(px + rx, py);
+        path.ellipse(px, py, rx, ry, 0, 0, 6.2832);
+      }
+
+      /* lighting factors: sun proximity + altitude reach (high cirrus stays lit after set) */
+      var prox = clamp(1 - Math.abs(cx - sunX) / (W * 0.85), 0, 1);
+      prox = 0.25 + 0.75 * prox * prox;
+      var reach = t >= 0 ? clamp(1.05 - cl.y, 0.55, 1.1) : clamp(1.3 - cl.y * 2.1, 0.35, 1.15);
+      var farSide = clamp(1 - prox, 0, 1);
+      var dirX = sunX > cx ? 1 : -1;
+      var dirY = sunY > cy ? 1 : -1;
+
+      /* FILL: two-tone body. Neutral greys exist only at day; duskAmt swaps them for
+         the saturated apricot/wine (or rose/plum after set) pair. Zone blending keeps a
+         middle tone so the fill doesn't look sticker-flat. */
+      var dayLit = mix([236, 238, 244], [92, 94, 132], nightF * 0.85);
+      var dayShade = mix([158, 166, 192], [58, 60, 94], nightF * 0.85);
+      var litZone = mix(dayLit, litC, duskAmt);
+      var midZone = mix(litZone, mix(dayShade, shadeC, duskAmt), 0.5);
+      var shadeZone = mix(dayShade, shadeC, duskAmt);
+      /* distance from the sun shifts the whole body toward the shade/Venus palette */
+      var wLit = clamp(prox * 1.5 - 0.1, 0, 1);
+      var bodyLit = mix(midZone, litZone, wLit);
+      var bodyShade = mix(shadeZone, mix(midZone, venusC, afterglow * farSide * 0.45), farSide * 0.7);
+
+      ctx.save();
+      ctx.clip(path);
+      ctx.globalAlpha = alpha * (1 - fog * 0.45);
+
+      var g1x = cx - dirX * sex * 0.8, g1y = cy - dirY * ey2 * 0.85;
+      var g2x = cx + dirX * sex * 0.8, g2y = cy + dirY * ey2 * 0.85;
+      var bg = ctx.createLinearGradient(g1x, g1y, g2x, g2y);
+      bg.addColorStop(0, rgb(bodyLit));
+      bg.addColorStop(0.5, rgb(mix(bodyLit, bodyShade, 0.5)));
+      bg.addColorStop(1, rgb(bodyShade));
+      ctx.fillStyle = bg;
+      ctx.fillRect(cx - sex - 4, cy - ey2 - 4, sex * 2 + 8, ey2 * 2 + 8);
+
+      /* thin glowing rim on the sun-facing edge */
+      if (duskAmt > 0.1) {
+        ctx.globalCompositeOperation = "screen";
+        var edge = duskAmt * (0.35 + afterglow * prox * 0.5);
+        var eg = ctx.createLinearGradient(0, cy - ey2, 0, cy + ey2);
+        var rimC = mix(litC, [255, 236, 200], 0.25);
+        if (dirY > 0) {
+          eg.addColorStop(0, rgb(rimC, 0));
+          eg.addColorStop(0.6, rgb(rimC, 0));
+          eg.addColorStop(1, rgb(rimC, clamp(edge, 0, 1)));
+        } else {
+          eg.addColorStop(0, rgb(rimC, clamp(edge, 0, 1)));
+          eg.addColorStop(0.55, rgb(rimC, 0));
+          eg.addColorStop(1, rgb(rimC, 0));
+        }
+        ctx.fillStyle = eg;
+        ctx.fillRect(cx - sex - 4, cy - ey2 - 4, sex * 2 + 8, ey2 * 2 + 8);
+      }
+      ctx.restore();
+    }
+    ctx.globalCompositeOperation = "source-over";
+    ctx.globalAlpha = 1;
+
+    /* birds cross the sky in front of the clouds */
+    if (time > flockNext) spawnFlock(time);
+    var birdVis = (1 - fog * 0.8) * clamp(1 - nightF * 0.9, 0.1, 1);
+    drawBirds(time, dt, birdVis);
+
+    /* fog band above horizon */
+    if (fog > 0.01) {
+      var fh = H * 0.4;
+      var fg = ctx.createLinearGradient(0, horizonY - fh, 0, horizonY);
+      fg.addColorStop(0, rgb([224, 227, 236], 0));
+      fg.addColorStop(1, rgb([224, 227, 236], fog * 0.8));
+      ctx.fillStyle = fg;
+      ctx.fillRect(0, horizonY - fh, W, fh);
+    }
+
+    /* water */
+    var wTop = mix(pal.hor, [14, 22, 52], 0.45);
+    var wBot = mix(pal.top, [8, 12, 34], 0.55);
+    var wg = ctx.createLinearGradient(0, horizonY, 0, H);
+    wg.addColorStop(0, rgb(mix(wTop, [224, 227, 236], fog * 0.35)));
+    wg.addColorStop(1, rgb(wBot));
+    ctx.fillStyle = wg;
+    ctx.fillRect(0, horizonY, W, H - horizonY);
+
+    /* sun reflection column */
+    if (glowA > 0.02) {
+      var rw = minDim * (0.10 + smog * 0.12);
+      var rg = ctx.createLinearGradient(sunX - rw, 0, sunX + rw, 0);
+      var rc = mix(pal.hor, sunCol, 0.6);
+      rg.addColorStop(0, rgb(rc, 0));
+      rg.addColorStop(0.5, rgb(rc, glowA * 0.55));
+      rg.addColorStop(1, rgb(rc, 0));
+      ctx.fillStyle = rg;
+      ctx.fillRect(sunX - rw, horizonY, rw * 2, H - horizonY);
+
+      /* shimmer dashes */
+      for (var d = 0; d < dashes.length; d++) {
+        var da = dashes[d];
+        var y = horizonY + da.dy * (H - horizonY);
+        var spread = da.off * (rw * 2.4) * (0.3 + da.dy * 2.2);
+        var wob = Math.sin(time * 0.001 * da.sp + da.ph) * 10;
+        ctx.globalAlpha = glowA * 0.4 * (1 - da.dy * 1.1);
+        ctx.fillStyle = rgb(rc);
+        ctx.fillRect(sunX + spread + wob - da.w / 2, y, da.w * (1 - da.dy), 1.6);
+      }
+      ctx.globalAlpha = 1;
+    }
+
+    /* fog over water */
+    if (fog > 0.01) {
+      var fg2 = ctx.createLinearGradient(0, horizonY, 0, horizonY + H * 0.3);
+      fg2.addColorStop(0, rgb([224, 227, 236], fog * 0.55));
+      fg2.addColorStop(1, rgb([224, 227, 236], 0));
+      ctx.fillStyle = fg2;
+      ctx.fillRect(0, horizonY, W, H * 0.3);
+    }
+  }
+
+  /* ---------- controls ---------- */
+  function fmtSun(v) {
+    if (v > 0.45) return "high";
+    if (v > 0.12) return "midday low";
+    if (v > -0.06) return "at horizon";
+    if (v > -0.3) return "just set";
+    if (v > -0.6) return "afterglow";
+    return "night";
+  }
+  function fmtWind(v) {
+    if (v < 0.08) return "calm";
+    if (v < 0.30) return "light breeze";
+    if (v < 0.60) return "fresh breeze";
+    if (v < 0.85) return "gusty";
+    return "gale";
+  }
+  function syncLabels() {
+    document.getElementById("v-sun").textContent = fmtSun(state.sun);
+    document.getElementById("v-clouds").textContent = Math.round(state.clouds * 100) + "%";
+    document.getElementById("v-wind").textContent = fmtWind(state.wind);
+    document.getElementById("v-smog").textContent = Math.round(state.smog * 100) + "%";
+    document.getElementById("v-fog").textContent = Math.round(state.fog * 100) + "%";
+  }
+  function bind(id, key, div) {
+    var el = document.getElementById(id);
+    el.addEventListener("input", function () {
+      state[key] = parseFloat(el.value) / div;
+      syncLabels();
+    });
+  }
+  bind("s-sun", "sun", 100);
+  bind("s-clouds", "clouds", 100);
+  bind("s-wind", "wind", 100);
+  bind("s-smog", "smog", 100);
+  bind("s-fog", "fog", 100);
+
+  /* Surprise: one full-sky dice roll across all five controls */
+  document.getElementById("surprise").addEventListener("click", function () {
+    state.sun = -0.5 + Math.random() * 1.1;
+    state.clouds = Math.random();
+    state.wind = Math.random();
+    state.smog = Math.random() * 0.7;
+    state.fog = Math.random() * 0.6;
+    document.getElementById("s-sun").value = Math.round(state.sun * 100);
+    document.getElementById("s-clouds").value = Math.round(state.clouds * 100);
+    document.getElementById("s-wind").value = Math.round(state.wind * 100);
+    document.getElementById("s-smog").value = Math.round(state.smog * 100);
+    document.getElementById("s-fog").value = Math.round(state.fog * 100);
+    syncLabels();
+  });
+
+  syncLabels();
+  function loop(time) {
+    draw(time);
+    requestAnimationFrame(loop);
+  }
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
