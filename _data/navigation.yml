@@ -23,6 +23,9 @@ main:
   - title: "Awespirations"
     url: /awespirations/
 
+  - title: "Minigames"
+  url: /games/
+
   - title: "CV"
     url: /cv/
 
