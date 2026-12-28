@@ -45,11 +45,11 @@
 
 :root {
   --bg-color: #332941;   /* Dark Purple */
-  --text-color: #F8E55A; /* Yellow */
+  --text-color: #FFF8E7; /* Cosmic Latte */
 }
 
 [data-theme="light"] {
-  --bg-color: #F8E55A;   /* Yellow */
+  --bg-color: #FFF8E7;   /* Cosmic Latte */
   --text-color: #332941; /* Dark Purple */
 }
 
@@ -235,7 +235,7 @@ a, p, li, h1, h2, h3,
 }
 
 a:focus, button:focus {
-  outline: 3px solid #F8E55A !important;
+  outline: 3px solid #FFF8E7 !important;
   outline-offset: 3px;
   border-radius: 2px;
 }
@@ -251,4 +251,11 @@ a:focus, button:focus {
 
 .archive__item-teaser img:hover {
   transform: scale(1.05);
+}
+
+.author__urls li svg,
+.author__urls li i,
+.author__urls li .fa-fw {
+  flex-shrink: 0 !important;
+  color: var(--text-color) !important;
 }
