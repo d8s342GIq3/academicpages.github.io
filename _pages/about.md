@@ -15,22 +15,27 @@ Beyond my primary research, my academic interests extend to storytelling, death 
 
 ## 📖 Currently Reading
 
-{% if site.data.currently_reading %}
-<div style="display: flex; align-items: center; gap: 16px; background: rgba(255, 255, 255, 0.04); border: 1px solid rgba(255, 255, 255, 0.1); padding: 14px; border-radius: 8px; margin-top: 15px;">
-  {% if site.data.currently_reading.cover %}
-  <img src="{{ site.data.currently_reading.cover }}" alt="Book cover" style="width: 75px; height: auto; border-radius: 4px; flex-shrink: 0; box-shadow: 0 4px 8px rgba(0,0,0,0.3);">
-  {% endif %}
-  <div>
-    <h4 style="margin: 0 0 4px 0; font-size: 1em;">
-      {% if site.data.currently_reading.link %}
-        <a href="{{ site.data.currently_reading.link }}" target="_blank" rel="noopener" style="color: #f1d279; text-decoration: none;">{{ site.data.currently_reading.title }}</a>
-      {% else %}
-        {{ site.data.currently_reading.title }}
-      {% endif %}
-    </h4>
-    <p style="margin: 0; font-size: 0.88em; opacity: 0.85; color: #d0d0d0;">
-      by {{ site.data.currently_reading.author }}
-    </p>
+{% if site.data.currently_reading and site.data.currently_reading.size > 0 %}
+<div style="display: flex; flex-wrap: wrap; gap: 16px; margin-top: 15px;">
+  {% for book in site.data.currently_reading %}
+  <div style="display: flex; align-items: center; gap: 16px; flex: 1 1 280px; background: rgba(255, 255, 255, 0.04); border: 1px solid rgba(255, 255, 255, 0.1); padding: 14px; border-radius: 8px;">
+    {% if book.cover %}
+    <img src="{{ book.cover }}" alt="{{ book.title }} cover" style="width: 75px; height: auto; border-radius: 4px; flex-shrink: 0; box-shadow: 0 4px 8px rgba(0,0,0,0.3);">
+    {% endif %}
+    <div>
+      <h4 style="margin: 0 0 4px 0; font-size: 1em;">
+        {% if book.link %}
+          <a href="{{ book.link }}" target="_blank" rel="noopener" style="color: #f1d279; text-decoration: none;">{{ book.title }}</a>
+        {% else %}
+          {{ book.title }}
+        {% endif %}
+      </h4>
+      <p style="margin: 0; font-size: 0.88em; opacity: 0.85; color: #d0d0d0;">
+        by {{ book.author }}
+      </p>
+    </div>
   </div>
+  {% endfor %}
 </div>
 {% endif %}
+
